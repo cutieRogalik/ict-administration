@@ -10,21 +10,6 @@
 
 В качестве окружения для этой лабы я использовал Ubuntu и Docker Compose. Поднимать отдельный Kubernetes-кластер для одного небольшого сервиса не стал: хотелось сначала разобраться непосредственно с мониторингом и взаимодействием его компонентов.
 
-В итоге получилась такая схема:
-
-```mermaid
-flowchart LR
-    U[Пользователь] --> API[FastAPI]
-    P[Prometheus] -->|GET /metrics| API
-    G[Grafana] -->|PromQL| P
-    API -->|stdout| D[Docker logs]
-    D --> PT[Promtail]
-    PT -->|push| L[Loki]
-    G -->|LogQL| L
-    API -->|OTLP gRPC| J[Jaeger]
-    P -->|alerts| A[Alertmanager]
-    A -->|SMTP| M[Mailpit]
-```
 
 Все контейнеры находятся в одной bridge-сети `monitoring`, благодаря чему могут обращаться друг к другу по имени сервиса из `docker-compose.yml`. Например, для Grafana адрес Prometheus - `http://prometheus:9090`, а не `localhost:9090` (внутри контейнера `localhost` указывает на сам контейнер).
 
