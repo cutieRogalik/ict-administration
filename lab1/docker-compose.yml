@@ -1,3 +1,5 @@
+name: lab-1-monitoring-observability
+
 services:
   app:
     build:
