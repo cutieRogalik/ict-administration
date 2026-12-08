@@ -1,0 +1,3 @@
+fastapi
+uvicorn
+confluent-kafka==2.13.2

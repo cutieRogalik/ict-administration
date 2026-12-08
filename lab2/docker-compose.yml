@@ -1,0 +1,197 @@
+name: lab2-brokers-cache
+
+services:
+  kafka:
+    image: apache/kafka:3.9.1
+    container_name: lab2-kafka
+
+    environment:
+      CLUSTER_ID: "4L6g3nShT-eMCtK--X86sw"
+
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092
+
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+
+    networks:
+      - kafka-network
+
+    healthcheck:
+      test:
+        - CMD
+        - /opt/kafka/bin/kafka-broker-api-versions.sh
+        - --bootstrap-server
+        - kafka:9092
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+    restart: unless-stopped
+
+  kafka-init:
+    build: ./kafka-init
+    image: fresh-market-kafka-init:1.0
+
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_TOPIC: orders
+      TOPIC_PARTITIONS: "2"
+      TOPIC_RETENTION_MS: "172800000"
+      TOPIC_SEGMENT_MS: "60000"
+
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+    networks:
+      - kafka-network
+
+    restart: "no"
+
+  user-service:
+    build: ./user-service
+    image: fresh-market-user:1.0
+    container_name: lab2-user-service
+
+    ports:
+      - "8010:8000"
+
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_TOPIC: orders
+      INSTANCE_NAME: user-service
+
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+
+    networks:
+      - kafka-network
+
+    restart: unless-stopped
+
+  picker-service:
+    build: ./picker-service
+    image: fresh-market-picker:1.0
+
+    scale: 1
+    ports:
+      - "8011-8019:8001"
+
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_TOPIC: orders
+      KAFKA_GROUP_ID: pickers
+      PROCESSING_SECONDS: "3"
+
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+
+    networks:
+      - kafka-network
+
+    restart: unless-stopped
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:v0.7.2
+    container_name: lab2-kafka-ui
+
+    ports:
+      - "8080:8080"
+
+    environment:
+      KAFKA_CLUSTERS_0_NAME: fresh-market
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+    networks:
+      - kafka-network
+
+    restart: unless-stopped
+
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.9.0
+    container_name: lab2-kafka-exporter
+
+    command:
+      - "--kafka.server=kafka:9092"
+      - "--kafka.version=3.9.0"
+
+    ports:
+      - "9308:9308"
+
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+    networks:
+      - kafka-network
+
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: lab2-prometheus
+
+    ports:
+      - "9091:9090"
+
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
+    networks:
+      - kafka-network
+
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: lab2-grafana
+
+    ports:
+      - "3001:3000"
+
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+
+    networks:
+      - kafka-network
+
+    restart: unless-stopped
+
+networks:
+  kafka-network:
+    driver: bridge
+
+volumes:
+  kafka-data:
+  prometheus-data:
+  grafana-data:
