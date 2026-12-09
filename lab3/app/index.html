@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Replica Notes</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101827;color:#e5edf8;font:15px/1.5 system-ui,sans-serif}main{max-width:1100px;margin:40px auto;padding:0 24px}h1{font-size:38px;margin:8px 0}h2{font-size:20px;margin:0 0 16px}.tag{color:#65dfcf;font-size:12px;letter-spacing:1.5px;text-transform:uppercase}.muted{color:#a7b6ca}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:26px 0 16px}.card{background:#1b2638;border:1px solid #344359;border-radius:14px;padding:22px;margin-bottom:16px}.grid .card{margin:0}.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}input,button{font:inherit;border-radius:8px;padding:11px 14px}input{min-width:0;background:#111b2b;border:1px solid #41536b;color:#e5edf8;flex:1}button{border:0;background:#65dfcf;color:#10242b;font-weight:650;cursor:pointer}button:disabled{opacity:.5;cursor:wait}.secondary{background:#31435d;color:#e5edf8}pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0 0;color:#9be9dd;font:14px/1.5 ui-monospace,monospace}.error{color:#ffaaa4}.stats{display:flex;gap:30px;margin:16px 0}.stats strong{display:block;font-size:26px;color:#65dfcf}table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:10px;border-bottom:1px solid #344359;overflow-wrap:anywhere}th{color:#65dfcf;font-weight:600}.scroll{overflow-x:auto}.between{justify-content:space-between}@media(max-width:700px){.grid{grid-template-columns:1fr}main{margin:20px auto;padding:0 12px}.card{padding:15px}}
+</style>
+</head>
+<body><main>
+<div class="tag">ITMO · DevOps Lab 3</div>
+<h1>Replica Notes</h1>
+<p class="muted">PostgreSQL streaming replication · Separate read and write connections</p>
+<div class="grid">
+<section class="card"><div class="tag">Write connection</div><h2 id="write-host">Primary</h2><div class="row"><input id="content" value="Hello from Replica Notes" maxlength="300" aria-label="Record content"><button id="create">Create record</button></div></section>
+<section class="card"><div class="tag">Batch writes</div><h2>Load generator</h2><div class="row"><input id="count" type="number" min="1" max="5000" value="500" aria-label="Number of records"><button id="load">Pour in load</button></div></section>
+</div>
+<section class="card"><h2>Last write result</h2><pre id="write-result">No writes yet.</pre></section>
+<section class="card"><div class="row between"><div><div class="tag">Read connection</div><h2>Records</h2></div><button class="secondary" id="refresh">Refresh records</button></div><div class="muted" id="read-host">Standby</div><div class="stats"><div><span class="muted">Total visible records</span><strong id="total">—</strong></div><div><span class="muted">Latest visible ID</span><strong id="latest">—</strong></div></div><pre id="read-result"></pre><p class="muted">Latest 30 records from the configured read database.</p><div class="scroll"><table><thead><tr><th>ID</th><th>Content</th><th>Created at</th></tr></thead><tbody id="records"></tbody></table></div></section>
+</main><script>
+const el = id => document.getElementById(id);
+async function request(path, data) {
+  const options = data === undefined ? {} : {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)};
+  const response = await fetch(path, options);
+  const result = await response.json();
+  if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : JSON.stringify(result.detail));
+  return result;
+}
+function show(id, text, failed=false) {
+  el(id).textContent=text;
+  el(id).classList.toggle('error', failed);
+}
+async function refreshRecords() {
+  el('refresh').disabled=true;
+  try {
+    const data=await request('/records');
+    el('read-host').textContent=`Host: ${data.host} · ${data.in_recovery ? 'Standby / read-only' : 'Primary / read-write'}`;
+    el('total').textContent=data.total;
+    el('latest').textContent=data.records[0]?.id ?? '—';
+    el('records').replaceChildren();
+    for (const record of data.records) {
+      const tr=document.createElement('tr');
+      for (const value of [record.id,record.content,record.created_at]) {
+        const td=document.createElement('td'); td.textContent=value; tr.append(td);
+      }
+      el('records').append(tr);
+    }
+    show('read-result','Last refreshed: '+new Date().toLocaleTimeString());
+  } catch(error) {
+    el('total').textContent='—'; el('latest').textContent='—'; el('records').replaceChildren();
+    show('read-result',error.message,true);
+  } finally {el('refresh').disabled=false;}
+}
+async function write(path,data) {
+  el('create').disabled=true; el('load').disabled=true;
+  show('write-result','Writing...');
+  try {
+    const result=await request(path,data);
+    if (result.record) show('write-result',`Created record #${result.record.id} on ${result.host}: ${result.record.content}`);
+    else show('write-result',`Created ${result.count} records on ${result.host}. IDs: ${result.first_id}–${result.last_id}`);
+  } catch(error) {show('write-result',error.message,true);}
+  finally {el('create').disabled=false; el('load').disabled=false;}
+  await refreshRecords();
+}
+el('create').onclick=()=>write('/records',{content:el('content').value});
+el('load').onclick=()=>write('/load',{count:Number(el('count').value)});
+el('refresh').onclick=refreshRecords;
+request('/config').then(data=>{el('write-host').textContent='Host: '+data.write_host;el('read-host').textContent='Host: '+data.read_host;}).catch(error=>show('write-result',error.message,true));
+refreshRecords();
+</script></body></html>

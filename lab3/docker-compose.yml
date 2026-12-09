@@ -1,0 +1,178 @@
+name: lab3-databases
+
+services:
+  primary:
+    image: postgres:16
+    container_name: lab3-primary
+
+    environment:
+      POSTGRES_USER: lab_user
+      POSTGRES_PASSWORD: lab_password
+      POSTGRES_DB: labdb
+      PGDATA: /var/lib/postgresql/data/pgdata
+
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - max_wal_senders=10
+      - -c
+      - hot_standby=on
+
+    volumes:
+      - primary-data-recovered:/var/lib/postgresql/data
+      - ./postgres/primary-init.sh:/docker-entrypoint-initdb.d/primary-init.sh:ro
+
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "lab_user", "-d", "labdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+    networks:
+      - database-network
+
+    restart: unless-stopped
+
+  standby:
+    image: postgres:16
+    container_name: lab3-standby
+
+    entrypoint:
+      - /bin/bash
+      - /scripts/standby-init.sh
+
+    environment:
+      POSTGRES_USER: lab_user
+      POSTGRES_PASSWORD: lab_password
+      POSTGRES_DB: labdb
+      REPLICATION_PASSWORD: replication_lab
+      PGDATA: /var/lib/postgresql/data/pgdata
+
+    volumes:
+      - standby-data-recovered:/var/lib/postgresql/data
+      - ./postgres/standby-init.sh:/scripts/standby-init.sh:ro
+
+    depends_on:
+      primary:
+        condition: service_healthy
+
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "lab_user", "-d", "labdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+    networks:
+      - database-network
+
+    restart: unless-stopped
+
+  app:
+    build: ./app
+    image: replica-notes:1.0
+    container_name: lab3-app
+
+    ports:
+      - "8020:8000"
+
+    environment:
+      DB_WRITE_HOST: primary
+      DB_READ_HOST: standby
+      DB_PORT: "5432"
+      DB_NAME: labdb
+      DB_USER: lab_user
+      DB_PASSWORD: lab_password
+
+    depends_on:
+      primary:
+        condition: service_healthy
+      standby:
+        condition: service_healthy
+
+    networks:
+      - database-network
+
+    restart: unless-stopped
+
+  primary-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
+    container_name: lab3-primary-exporter
+
+    environment:
+      DATA_SOURCE_URI: "primary:5432/labdb?sslmode=disable"
+      DATA_SOURCE_USER: monitor
+      DATA_SOURCE_PASS: monitor_password
+
+    depends_on:
+      primary:
+        condition: service_healthy
+
+    networks:
+      - database-network
+
+    restart: unless-stopped
+
+  standby-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
+    container_name: lab3-standby-exporter
+
+    environment:
+      DATA_SOURCE_URI: "standby:5432/labdb?sslmode=disable"
+      DATA_SOURCE_USER: monitor
+      DATA_SOURCE_PASS: monitor_password
+
+    depends_on:
+      standby:
+        condition: service_healthy
+
+    networks:
+      - database-network
+
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: lab3-prometheus
+
+    ports:
+      - "9092:9090"
+
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
+    networks:
+      - database-network
+
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: lab3-grafana
+
+    ports:
+      - "3002:3000"
+
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+
+    networks:
+      - database-network
+
+    restart: unless-stopped
+
+networks:
+  database-network:
+    driver: bridge
+
+volumes:
+  primary-data-recovered:
+  standby-data-recovered:
+  prometheus-data:
+  grafana-data:
