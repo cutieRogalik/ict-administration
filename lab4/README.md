@@ -1,12 +1,12 @@
-# Лабораторная работа 4 — Search and Logging
+# Лабораторная работа 4 - Search and Logging
 
 ## Цель
 
-Развернуть Elasticsearch и Kibana, научиться загружать, искать и агрегировать логи, разобраться с состояниями шардов. Настроить автоматический rollover индексов и мониторинг.
+Необходимо развернуть Elasticsearch и Kibana, научиться загружать, искать и агрегировать логи, разобраться с состояниями шардов. Настроить автоматический rollover индексов и мониторинг.
 
 ## Часть 1. Elasticsearch и Kibana
 
-Использовал Ubuntu и Docker Compose, без отдельного приложения: по ТЗ достаточно тестовых логов.
+Использовал Docker Compose на Ubuntu.
 
 В [`docker-compose.yml`](docker-compose.yml) использовал Elasticsearch и Kibana версии `8.19.26`. Основные настройки Elasticsearch:
 
@@ -21,7 +21,7 @@ environment:
 mem_limit: 3g
 ```
 
-Выделил 1 ГБ Heap и ограничил контейнер 3 ГБ памяти. Аутентификацию отключил только для локального эксперимента, порты привязал к `127.0.0.1`. Данные сохраняются в volume `elasticsearch-data`.
+Выделил 1 ГБ Heap и ограничил контейнер 3 ГБ памяти. Аутентификацию отключим только для локального эксперимента, порты привязал к `127.0.0.1`. Данные сохраняются в volume `elasticsearch-data`.
 
 Запустил сервисы:
 
@@ -51,7 +51,7 @@ GET _cat/shards/lab-health-demo?v
 
 ![Состояние кластера Yellow](screenshots/Screenshot%20From%202026-12-09%2004-25-34.png)
 
-Получил `yellow`: один узел, 37 активных основных шардов и один нераспределённый шард. У тестового индекса primary находится в состоянии `STARTED`, а replica — `UNASSIGNED`. Elasticsearch не размещает обе копии одного шарда на одном узле, иначе при его отказе будут потеряны обе копии.
+Получил `yellow`: один узел, 37 активных основных шардов и один нераспределённый шард. У тестового индекса primary находится в состоянии `STARTED`, а replica - `UNASSIGNED`. Elasticsearch не размещает обе копии одного шарда на одном узле, иначе при его отказе будут потеряны обе копии.
 
 Отключил репликацию тестового индекса:
 
@@ -75,15 +75,13 @@ GET _cat/shards/lab-health-demo?v
 | Yellow | Основные шарды доступны, но не все реплики распределены |
 | Red | Хотя бы один основной шард недоступен |
 
-Для Green всего кластера должны быть распределены шарды всех индексов. На одном узле можно отключить реплики, но для отказоустойчивости лучше добавить узлы.
-
-После эксперимента тестовый индекс можно удалить: `DELETE lab-health-demo`.
+Для Green всего кластера должны быть распределены шарды всех индексов.
 
 ## Часть 2. Индексация и поиск логов
 
 ### Подготовка данных
 
-Написал небольшой скрипт [`generate_logs.py`](generate_logs.py), который генерирует 30 логов от четырёх условных микросервисов: `api-gateway`, `auth-service`, `order-service` и `payment-service`.
+Написан небольшой скрипт [`generate_logs.py`](generate_logs.py), который генерирует 30 логов от четырёх условных микросервисов: `api-gateway`, `auth-service`, `order-service` и `payment-service`.
 
 Время вычисляется относительно запуска скрипта, каждые три записи имеют одинаковый `trace_id`.
 
@@ -130,7 +128,7 @@ GET logs-demo/_mapping
 
 ![Mapping индекса logs-demo](screenshots/Screenshot%20From%202026-12-09%2004-28-16.png)
 
-`text` нужен для полнотекстового поиска, `keyword` — для точного совпадения, `date` — для фильтрации и сортировки по времени.
+`text` нужен для полнотекстового поиска, `keyword` - для точного совпадения, `date` - для фильтрации и сортировки по времени.
 
 Все записи отправил одним запросом Bulk API:
 
@@ -167,9 +165,9 @@ GET logs-demo/_search
 
 ![Результат поиска timeout](screenshots/Screenshot%20From%202026-12-09%2004-31-02.png)
 
-Найдено 6 документов с сообщениями `Payment request timeout` и `Database connection timeout`. Поиск работает по отдельному слову, а не только по всей строке.
+Найдено 6 документов с сообщениями `Payment request timeout` и `Database connection timeout`. Поиск здесь работает по отдельному слову.
 
-**2. Фильтрация ERROR за последние 24 часа.**
+**2. Фильтрация ERROR.**
 
 ```http
 GET logs-demo/_search
@@ -383,20 +381,12 @@ GET app-logs/_count
 
 ![Запись после rollover](screenshots/Screenshot%20From%202026-12-09%2004-43-58.png)
 
-Теперь в первом индексе 30 документов, во втором — 1. Через общий alias доступны все 31 запись.
+Теперь в первом индексе 30 документов, во втором - 1. Через общий alias доступны все 31 запись.
 
-```mermaid
-flowchart TD
-    A["Alias: app-logs"] -->|Read| I1["app-logs-000001: 30 logs"]
-    A -->|Read / Write| I2["app-logs-000002: 1 log"]
-    I1 -.->|ILM delete phase| D["Delete after 2d"]
-```
-
-После демонстрации интервал ILM можно вернуть к стандартному, установив `indices.lifecycle.poll_interval` в `null` через `PUT _cluster/settings`.
 
 ## Часть 4. Мониторинг
 
-Использовал привычную связку Prometheus и Grafana. Для получения метрик Elasticsearch добавил `elasticsearch-exporter:v1.9.0`.
+Используем привычные Prometheus и Grafana. Для получения метрик Elasticsearch добавил `elasticsearch-exporter:v1.9.0`.
 
 Exporter подключается к `http://elasticsearch:9200`, Prometheus собирает с него метрики каждые пять секунд.
 
@@ -413,7 +403,7 @@ scrape_configs:
       - targets: ["elasticsearch-exporter:9114"]
 ```
 
-При подключении возникла небольшая проблема: по адресу `localhost:9093` открывался Alertmanager из первой лабы. Поменял внешний порт Prometheus на `9094`. Внутри Docker-сети адрес `http://prometheus:9090` остался прежним.
+Замечу, что по адресу `localhost:9093` открывался Alertmanager из первой лабы. Надо было поменять внешний порт Prometheus например на `9094`.
 
 ![Состояние target в Prometheus](screenshots/Screenshot%20From%202026-12-09%2004-51-02.png)
 
@@ -425,7 +415,7 @@ Target `elasticsearch` успешно перешёл в UP.
 
 Создал дашборд **Elasticsearch Monitoring** с четырьмя панелями.
 
-**Cluster Health** — состояние всего кластера:
+**Cluster Health** - состояние всего кластера:
 
 ```promql
 sum(elasticsearch_cluster_health_status{color="green"})
@@ -435,9 +425,9 @@ sum(elasticsearch_cluster_health_status{color="green"})
 3 * sum(elasticsearch_cluster_health_status{color="red"})
 ```
 
-В Stat настроил Value mappings: 1 — GREEN, 2 — YELLOW, 3 — RED.
+В Stat настроил Value mappings: 1 - GREEN, 2 - YELLOW, 3 - RED.
 
-**JVM Heap Usage** — доля используемой JVM Heap в процентах:
+**JVM Heap Usage** - доля используемой JVM Heap в процентах:
 
 ```promql
 100 *
@@ -446,13 +436,13 @@ elasticsearch_jvm_memory_used_bytes{area="heap"}
 elasticsearch_jvm_memory_max_bytes{area="heap"}
 ```
 
-**Index Storage Size** — суммарный размер индексов в байтах:
+**Index Storage Size** - суммарный размер индексов в байтах:
 
 ```promql
 sum(elasticsearch_indices_store_size_bytes)
 ```
 
-**Search Operations Rate** — скорость поисковых операций на уровне шардов:
+**Search Operations Rate** - скорость поисковых операций на уровне шардов:
 
 ```promql
 sum(rate(elasticsearch_indices_search_query_total[1m]))
@@ -471,13 +461,38 @@ for i in {1..300}; do
 done
 ```
 
-![Итоговый дашборд Elasticsearch Monitoring](screenshots/Screenshot%20From%202026-12-09%2005-02-45.png)
+![Дашборд Elasticsearch Monitoring до устранения Yellow](screenshots/Screenshot%20From%202026-12-09%2005-02-45.png)
 
-На дашборде видно, что скорость поиска выросла примерно с 1 до 6,5 ops/s. Использование Heap поднялось до 64%, затем снизилось до 12% — похоже на результат Garbage Collection. Размер индексов колебался примерно от 2,8 до 2,93 МиБ, включая внутренние индексы.
+На дашборде видно, что скорость поиска выросла примерно с 1 до 6,5 ops/s. Использование Heap поднялось до 64%, затем снизилось до 12%. Размер индексов колебался примерно от 2,8 до 2,93 МиБ, включая внутренние индексы.
 
-На момент мониторинга состояние всего кластера — Yellow, хотя созданные индексы Green. Здесь учитываются и остальные индексы кластера; точный оставшийся нераспределённый шард отдельно не проверял.
+### Диагностика статуса Yellow
+
+На дашборде кластер оставался в состоянии Yellow, хотя рабочие индексы `logs-demo` и `app-logs-*` были Green. Решил выяснить причину через Dev Tools:
+
+```http
+GET _cluster/health
+GET _cat/shards?v&h=index,shard,prirep,state,node,unassigned.reason&s=state:desc
+GET _cluster/allocation/explain
+```
+
+Получил 41 активный основной шард, один нераспределённый шард и 97,62% активных шардов. Оказалось, что в кластере остался тестовый индекс `lab-health-demo` с репликой в состоянии `UNASSIGNED`. В полном ответе Allocation Explain указано ограничение `same_shard` с решением `NO`: основной шард уже размещён на единственном узле `es01`, поэтому разместить там его реплику нельзя. Системные индексы причиной не являлись.
+
+![Диагностика нераспределённой реплики](screenshots/16-allocation-diagnosis.png)
+
+Удалил ненужный тестовый индекс, не затрагивая рабочие данные:
+
+```http
+DELETE lab-health-demo
+```
+
+После обновления метрик панель Cluster Health стала зелёной. На графике Heap также виден циклический рост использования памяти примерно до 68–69% и резкое снижение до 11–15%, характерное для работы Garbage Collection.
+
+![Дашборд после устранения причины Yellow](screenshots/17-dashboard-green.png)
+
+Таким образом, удалось пройти весь путь от обнаружения проблемы в Grafana до её диагностики через API и подтверждения восстановления. Green в данном случае означает, что все настроенные шарды распределены.
 
 Экспортировал [`Elasticsearch_Monitoring.json`](grafana/dashboards/Elasticsearch_Monitoring.json). Для его загрузки предусмотрен [`dashboards.yml`](grafana/provisioning/dashboards/dashboards.yml).
+
 
 ### Потенциальные алерты
 
@@ -504,7 +519,7 @@ elasticsearch_jvm_memory_max_bytes{area="heap"} > 85
 elasticsearch_cluster_health_unassigned_shards > 0
 ```
 
-Последний алерт для одноузлового кластера нужно интерпретировать с учётом ожидаемых нераспределённых реплик. Сами правила оповещения не разворачивал, поскольку по ТЗ достаточно выбора метрик и обоснования.
+Последний алерт для одноузлового кластера нужно интерпретировать с учётом ожидаемых нераспределённых реплик.
 
 ## Вывод
 
@@ -535,3 +550,4 @@ docker compose ps
 ```bash
 docker compose down
 ```
+
