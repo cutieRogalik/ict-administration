@@ -1,0 +1,118 @@
+name: lab4-search-logging
+
+services:
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.26
+    container_name: lab4-elasticsearch
+
+    environment:
+      node.name: es01
+      cluster.name: lab4-cluster
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      node.store.allow_mmap: "false"
+      ES_JAVA_OPTS: "-Xms1g -Xmx1g"
+
+    ports:
+      - "127.0.0.1:9200:9200"
+
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
+
+    mem_limit: 3g
+
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' > /dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+      start_period: 60s
+
+    networks:
+      - elastic-network
+
+    restart: unless-stopped
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.19.26
+    container_name: lab4-kibana
+
+    environment:
+      ELASTICSEARCH_HOSTS: '["http://elasticsearch:9200"]'
+
+    ports:
+      - "127.0.0.1:5601:5601"
+
+    volumes:
+      - kibana-data:/usr/share/kibana/data
+
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+
+    networks:
+      - elastic-network
+
+    restart: unless-stopped
+
+  elasticsearch-exporter:
+    image: quay.io/prometheuscommunity/elasticsearch-exporter:v1.9.0
+    container_name: lab4-elasticsearch-exporter
+
+    command:
+      - "--es.uri=http://elasticsearch:9200"
+
+    ports:
+      - "127.0.0.1:9114:9114"
+
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+
+    networks:
+      - elastic-network
+
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: lab4-prometheus
+
+    ports:
+      - "127.0.0.1:9094:9090"
+
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
+    networks:
+      - elastic-network
+
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: lab4-grafana
+
+    ports:
+      - "127.0.0.1:3003:3000"
+
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+
+    networks:
+      - elastic-network
+
+    restart: unless-stopped
+
+networks:
+  elastic-network:
+    driver: bridge
+
+volumes:
+  elasticsearch-data:
+  kibana-data:
+  prometheus-data:
+  grafana-data:
