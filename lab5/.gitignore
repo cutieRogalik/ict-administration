@@ -1,0 +1,10 @@
+.env
+*.key
+*.pem
+runner-static/config.toml
+/tls/
+
+# GitLab Runner credentials
+/runner-static/config.toml
+/runner-static/.runner_system_id
+/runner-static/certs/

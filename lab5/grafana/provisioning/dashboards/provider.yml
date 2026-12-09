@@ -1,0 +1,12 @@
+apiVersion: 1
+
+providers:
+  - name: Lab5
+    orgId: 1
+    folder: Development Platform
+    type: file
+    disableDeletion: false
+    allowUiUpdates: false
+
+    options:
+      path: /var/lib/grafana-dashboards

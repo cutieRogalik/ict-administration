@@ -1,0 +1,59 @@
+{
+  "realm": "lab",
+  "displayName": "Development Platform",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "clients": [
+    {
+      "clientId": "gitlab",
+      "name": "GitLab",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${GITLAB_OIDC_SECRET}",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "https://gitlab.lab.test/users/auth/openid_connect/callback"
+      ],
+      "webOrigins": [
+        "https://gitlab.lab.test"
+      ]
+    },
+    {
+      "clientId": "grafana",
+      "name": "Grafana",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${GRAFANA_OIDC_SECRET}",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "http://grafana.lab.test:3004/login/generic_oauth"
+      ],
+      "webOrigins": [
+        "http://grafana.lab.test:3004"
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "developer",
+      "firstName": "Lab",
+      "lastName": "Developer",
+      "email": "developer@lab.test",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${LAB_USER_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}

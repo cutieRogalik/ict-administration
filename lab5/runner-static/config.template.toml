@@ -1,0 +1,12 @@
+[[runners]]
+  [runners.docker]
+    network_mode = "lab5-development-platform_platform-network"
+    extra_hosts = [
+      "gitlab.lab.test:172.22.0.10",
+      "registry.lab.test:172.22.0.10"
+    ]
+    privileged = false
+    volumes = [
+      "/cache",
+      "lab5-builder-socket:/run/lab5-docker"
+    ]

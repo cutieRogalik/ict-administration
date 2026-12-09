@@ -1,0 +1,6 @@
+.git
+.gitlab-ci.yml
+__pycache__
+*.pyc
+test_*.py
+README.md

@@ -1,0 +1,56 @@
+stages:
+  - check
+  - build
+  - publish
+
+lint:
+  stage: check
+  image: python:3.12-slim
+  tags:
+    - dynamic
+  script:
+    - python -m py_compile app.py test_unit.py test_integration.py
+    - echo "Syntax check passed"
+    - sleep 20
+
+unit-tests:
+  stage: check
+  image: python:3.12-slim
+  tags:
+    - dynamic
+  script:
+    - python -m unittest -v test_unit
+    - sleep 20
+
+integration-tests:
+  stage: check
+  image: python:3.12-slim
+  tags:
+    - dynamic
+  script:
+    - python -m unittest -v test_integration
+    - sleep 20
+
+build-image:
+  stage: build
+  image: docker:29-cli
+  tags:
+    - static
+  variables:
+    DOCKER_HOST: unix:///run/lab5-docker/docker.sock
+  script:
+    - docker version
+    - docker build -t "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA-$CI_PIPELINE_ID" .
+    - docker image ls
+
+push-image:
+  stage: publish
+  image: docker:29-cli
+  tags:
+    - static
+  variables:
+    DOCKER_HOST: unix:///run/lab5-docker/docker.sock
+  script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login "$CI_REGISTRY" -u "$CI_REGISTRY_USER" --password-stdin
+    - docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA-$CI_PIPELINE_ID"
+    - docker logout "$CI_REGISTRY"

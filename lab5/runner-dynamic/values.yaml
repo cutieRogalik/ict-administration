@@ -1,0 +1,31 @@
+gitlabUrl: https://gitlab.lab.test
+
+concurrent: 3
+checkInterval: 3
+
+certsSecretName: gitlab-ca
+
+rbac:
+  create: true
+
+serviceAccount:
+  create: true
+
+runners:
+  secret: dynamic-runner-token
+
+  config: |
+    [[runners]]
+      request_concurrency = 3
+
+      [runners.kubernetes]
+        namespace = "{{ .Release.Namespace }}"
+        image = "alpine:3.22"
+        privileged = false
+        poll_timeout = 300
+
+        cpu_request = "100m"
+        cpu_limit = "1"
+
+        memory_request = "128Mi"
+        memory_limit = "512Mi"
